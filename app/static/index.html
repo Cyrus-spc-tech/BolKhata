@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BolKhata - bolo, likh jayega</title>
+<style>
+:root{--bg:#fff8ee;--card:#fff;--ink:#1d1b16;--mut:#6b6558;--acc:#d9480f;--ok:#2b8a3e;--line:#eadfca}
+@media (prefers-color-scheme:dark){:root{--bg:#17140f;--card:#221e17;--ink:#f4ecdc;--mut:#a99f8b;--line:#3a3326}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:720px;margin:0 auto;padding:20px}
+h1{margin:0 0 4px;font-size:28px}.sub{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+.mic{display:block;margin:6px auto;width:110px;height:110px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:42px;cursor:pointer}
+.mic.on{animation:p 1s infinite}@keyframes p{50%{box-shadow:0 0 0 18px rgba(217,72,15,.25)}}
+.row{display:flex;gap:8px;margin-top:12px}input,select{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+button.s{padding:10px 14px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
+#heard{min-height:24px;color:var(--mut);text-align:center;margin-top:8px}#reply{min-height:28px;text-align:center;font-weight:600;margin-top:4px}
+.total{font-size:30px;font-weight:700;color:var(--acc)}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}
+td.b{font-weight:700}.hint{font-size:13px;color:var(--mut)}a.wa{color:var(--ok);font-weight:600;text-decoration:none;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>BolKhata</h1>
+<p class="sub">Bolo, likh jayega. Voice-first udhaar khata for kirana shops.</p>
+
+<div class="card">
+  <button id="mic" class="mic" aria-label="Speak">&#127908;</button>
+  <div id="heard">Mic dabaiye aur boliye: "Sharma ji ka 450 udhaar likh do"</div>
+  <div id="reply"></div>
+  <div class="row">
+    <select id="lang">
+      <option value="hi-IN">Hindi / Hinglish</option>
+      <option value="en-IN">English (India)</option>
+      <option value="mr-IN">Marathi</option>
+      <option value="ta-IN">Tamil</option>
+      <option value="bn-IN">Bengali</option>
+      <option value="gu-IN">Gujarati</option>
+    </select>
+  </div>
+  <div class="row"><input id="txt" placeholder="Ya yahan type karein"><button class="s" id="send">Likho</button></div>
+  <p class="hint">Try: "Sharma ji ne 200 diye", "Sharma ji ka kitna baaki hai?", "sabka hisaab". Voice needs Chrome or Edge (Web Speech API).</p>
+</div>
+
+<div class="card">
+  <div class="hint">Kul baaki (total outstanding)</div>
+  <div class="total" id="total">Rs. 0</div>
+  <table><thead><tr><th>Naam</th><th>Baaki</th><th>Phone</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+
+<div class="card"><div class="hint">Recent entries</div><table><tbody id="hist"></tbody></table></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+
+function speak(text){
+  if(!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = /[\u0900-\u097F]/.test(text) ? 'hi-IN' : 'en-IN';
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
+async function run(text){
+  $('heard').textContent = '"' + text + '"';
+  const r = await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+  const d = await r.json();
+  $('reply').textContent = d.reply;
+  speak(d.reply);
+  load();
+}
+
+async function load(){
+  const d = await (await fetch('/api/ledger')).json();
+  $('total').textContent = 'Rs. ' + d.total_outstanding;
+  $('rows').innerHTML = d.customers.map(c => `<tr><td>${c.name}</td><td class="b">Rs. ${c.balance}</td>
+    <td>${c.phone ? c.phone : `<a class="wa" onclick="addPhone(${c.id})">+ add</a>`}</td>
+    <td>${c.balance>0 ? `<a class="wa" onclick="remind(${c.id})">WhatsApp yaad dilao</a>` : ''}</td></tr>`).join('');
+  $('hist').innerHTML = d.history.map(h => `<tr><td>${h.name}</td><td>${h.kind==='credit'?'udhaar':'jama'}</td><td>Rs. ${h.amount}</td><td class="hint">${new Date(h.ts*1000).toLocaleTimeString()}</td></tr>`).join('');
+}
+
+async function addPhone(id){
+  const p = prompt('10-digit mobile number:'); if(!p) return;
+  await fetch(`/api/customers/${id}/phone`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:p})});
+  load();
+}
+async function remind(id){
+  const d = await (await fetch(`/api/customers/${id}/reminder`)).json();
+  if(!d.has_phone){ alert('Pehle phone number add karein.'); return; }
+  window.open(d.url,'_blank');
+}
+
+$('send').onclick = () => { const t = $('txt').value.trim(); if(t){ run(t); $('txt').value=''; } };
+$('txt').onkeydown = e => { if(e.key==='Enter') $('send').click(); };
+
+$('mic').onclick = () => {
+  if(!SR){ $('heard').textContent = 'Is browser mein voice support nahi hai. Chrome ya Edge use karein, ya type karein.'; return; }
+  if(listening){ rec.stop(); return; }
+  rec = new SR(); rec.lang = $('lang').value; rec.interimResults = false; rec.maxAlternatives = 1;
+  rec.onstart = () => { listening = true; $('mic').classList.add('on'); $('heard').textContent = 'Sun raha hoon...'; };
+  rec.onend = () => { listening = false; $('mic').classList.remove('on'); };
+  rec.onerror = e => { $('heard').textContent = 'Mic error: ' + e.error; };
+  rec.onresult = e => run(e.results[0][0].transcript);
+  rec.start();
+};
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+services:
+  bolkhata:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Optional. Without a key the app still works using the built-in rule parser.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      DB_PATH: /data/bolkhata.db
+    volumes:
+      - bolkhata-data:/data
+    restart: unless-stopped
+volumes:
+  bolkhata-data:
